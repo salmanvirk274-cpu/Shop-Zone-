@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ShopZone</title>
+<style>
+:root{--blue:#185FA5;--red:#A32D2D;--gold:#E8C35A;--bg:#f5f7fb;--card:#fff;--text:#1d2330;--muted:#6b7280}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+header{background:#0b0b0b;display:flex;align-items:center;gap:10px;padding:10px 14px;position:sticky;top:0;z-index:5}
+header img{width:40px;height:40px;border-radius:10px;object-fit:cover}
+header .name{color:var(--gold);font-weight:600;flex:1;font-size:16px}
+main{max-width:720px;margin:auto;padding:14px}
+.banner{background:var(--blue);color:#fff;border-radius:14px;padding:16px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.box{border:0;border-radius:12px;padding:18px 10px;font-size:14px;color:#fff;cursor:pointer;font-family:inherit}
+.box.blue{background:var(--blue)} .box.red{background:var(--red)}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:10px;border:1px solid #e5e7eb}
+.prod{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.btn{background:var(--blue);color:#fff;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;font:inherit}
+.btn.red{background:var(--red)}
+.btn.ghost{background:transparent;color:var(--blue);border:1px solid var(--blue)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+input,textarea,select{width:100%;padding:10px;border:1px solid #d1d5db;border-radius:10px;font:inherit;margin:4px 0 10px;background:#fff}
+label{font-size:13px;color:var(--muted)}
+.tag{font-size:12px;padding:2px 9px;border-radius:999px;background:#e5e7eb}
+.tag.new{background:#fde68a}
+.msg{background:#f3f4f6;border-radius:10px;padding:8px 10px;margin:6px 0;border-right:3px solid var(--blue)}
+.empty{text-align:center;color:var(--muted);padding:40px 10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.muted{color:var(--muted);font-size:13px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="ShopZone">
+  <span class="name">ShopZone</span>
+  <button class="btn ghost" data-act="cart" style="color:var(--gold);border-color:var(--gold)">Cart (<span id="cartCount">0</span>)</button>
+  <button class="btn" data-act="admin" style="background:var(--gold);color:#0b0b0b">Admin</button>
+</header>
+<main id="app"></main>
+<div id="toast"></div>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+
+const sb = createClient('https://ujvgssjcugbfobxgfdrk.supabase.co', 'sb_publishable_Abo3yr93UGEgp9u4TQHTAg_qsQ7gUO0');
+
+const S = { view:'home', cat:null, cart:{}, cats:[], prods:[], admin:false, tab:'inbox', openId:null, orders:[] };
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = t => new Date(t).toLocaleString('en-GB');
+const cartCount = () => Object.values(S.cart).reduce((a,b)=>a+b,0);
+
+function toast(t){
+  const el = $('#toast'); el.textContent = t; el.style.display = 'block';
+  clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', 2500);
+}
+
+async function loadPublic(){
+  const [c, p] = await Promise.all([
+    sb.from('categories').select('*').order('name'),
+    sb.from('products').select('*').order('created_at')
+  ]);
+  S.cats = c.data || [];
+  S.prods = p.data || [];
+}
+
+function render(){
+  $('#cartCount').textContent = cartCount();
+  const app = $('#app');
+  switch (S.view) {
+    case 'home':     app.innerHTML = homeView(); break;
+    case 'cat':      app.innerHTML = catView(); break;
+    case 'cart':     app.innerHTML = cartView(); break;
+    case 'checkout': app.innerHTML = checkoutView(); break;
+    case 'placed':   app.innerHTML = `<div class="card empty"><h3>Order placed</h3><p>We will contact you on WhatsApp shortly.</p><button class="btn" data-act="home">Back to store</button></div>`; break;
+    case 'login':    app.innerHTML = loginView(); break;
+    case 'admin':    app.innerHTML = adminView(); break;
+  }
+}
+
+function homeView(){
+  return `<div class="banner"><b>Winter Sale is live</b><div style="opacity:.85">Free delivery on your order</div></div>
+  <h3>Categories</h3>
+  <div class="grid">${S.cats.map((c,i)=>`<button class="box ${i%2?'red':'blue'}" data-act="cat" data-id="${c.id}">${esc(c.name)}</button>`).join('')}</div>`;
+}
+
+function catView(){
+  const c = S.cats.find(x => String(x.id) === String(S.cat));
+  const list = S.prods.filter(p => String(p.category_id) === String(S.cat));
+  return `<div class="row"><button class="btn ghost" data-act="home">Back</button><h3 style="margin:0">${esc(c?.name)}</h3></div><div style="height:10px"></div>` +
+    (list.length
+      ? list.map(p => `<div class="card prod"><div><b>${esc(p.name)}</b><div class="muted">Rs ${p.price}</div></div><button class="btn" data-act="add" data-id="${p.id}">Add to cart</button></div>`).join('')
+      : `<div class="empty"><h3>No products yet</h3><p>Products added from the admin panel will appear here.</p></div>`);
+}
+
+function cartView(){
+  const items = Object.entries(S.cart).map(([id,q]) => ({p: S.prods.find(x => x.id === id), q})).filter(x => x.p);
+  if (!items.length) return `<div class="empty">Your cart is empty.</div>`;
+  const total = items.reduce((a,x) => a + x.p.price * x.q, 0);
+  return items.map(x => `<div class="card prod"><div><b>${esc(x.p.name)}</b><div class="muted">Rs ${x.p.price} × ${x.q}</div></div>
+    <div><button class="btn ghost" data-act="dec" data-id="${x.p.id}">−</button> <button class="btn ghost" data-act="add" data-id="${x.p.id}">+</button></div></div>`).join('')
+    + `<div class="card row"><b>Total: Rs ${total}</b><button class="btn red" data-act="checkout-go">Checkout</button></div>`;
+}
+
+const FIELDS = [['name','Full name *'],['email','Gmail *'],['phone','Phone number *'],['whatsapp','WhatsApp number *'],['city','City *'],['area','Area / sector / block *'],['address','Full address *'],['landmark','Landmark (optional)']];
+function checkoutView(){
+  return `<div class="card"><h3>Checkout</h3>` +
+    FIELDS.map(([k,l]) => `<label>${l}</label>` + (k === 'address'
+      ? `<textarea id="f_${k}" rows="3"></textarea>`
+      : `<input id="f_${k}" ${k === 'email' ? 'type="email"' : ''}>`)).join('') +
+    `<button class="btn" id="placeBtn" data-act="place" disabled style="width:100%">Place order</button>
+    <p class="muted">Fill all required fields (*) to place your order.</p></div>`;
+}
+function checkForm(){
+  const v = k => ($('#f_' + k)?.value || '').trim();
+  const ok = ['name','email','phone','whatsapp','city','area','address'].every(k => v(k));
+  const gmail = /^[^\s@]+@gmail\.com$/i.test(v('email'));
+  if ($('#placeBtn')) $('#placeBtn').disabled = !(ok && gmail);
+}
+document.addEventListener('input', e => { if (e.target.id && e.target.id.startsWith('f_')) checkForm(); });
+
+async function place(){
+  const v = k => $('#f_' + k).value.trim();
+  const items = Object.entries(S.cart).map(([id,q]) => { const p = S.prods.find(x => x.id === id); return {name:p.name, qty:q, price:p.price}; });
+  if (!items.length) return toast('Cart is empty');
+  const total = items.reduce((a,i) => a + i.price * i.qty, 0);
+  $('#placeBtn').disabled = true;
+  const { error } = await sb.from('orders').insert({
+    customer_name: v('name'), customer_email: v('email').toLowerCase(), phone: v('phone'),
+    whatsapp: v('whatsapp'), city: v('city'), area: v('area'), full_address: v('address'),
+    landmark: v('landmark') || null, items, total
+  });
+  if (error) { $('#placeBtn').disabled = false; return toast(error.message); }
+  S.cart = {}; S.view = 'placed'; render();
+}
+
+function loginView(){
+  return `<div class="card" style="max-width:380px;margin:auto"><h3>Admin login</h3>
+    <label>Email</label><input id="a_email" type="email">
+    <label>Password</label><input id="a_pass" type="password">
+    <button class="btn" data-act="login" style="width:100%">Log in</button></div>`;
+}
+
+async function login(){
+  const email = $('#a_email').value.trim(), password = $('#a_pass').value;
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) return toast(error.message);
+  const { data: a } = await sb.from('admins').select('user_id').eq('user_id', data.user.id).maybeSingle();
+  if (!a) { await sb.auth.signOut(); return toast('This account is not an admin'); }
+  S.admin = true; S.view = 'admin'; S.tab = 'inbox'; S.openId = null;
+  render(); loadAdminTab();
+}
+
+function adminView(){
+  return `<div class="row" style="margin-bottom:12px">
+      <div><button class="btn ${S.tab==='inbox'?'':'ghost'}" data-act="tab" data-id="inbox">Inbox</button>
+      <button class="btn ${S.tab==='products'?'':'ghost'}" data-act="tab" data-id="products">Products</button></div>
+      <button class="btn ghost" data-act="logout">Log out</button></div>
+    <div id="adminBody"></div>`;
+}
+
+async function loadAdminTab(){
+  if (S.tab === 'products') return productsView();
+  return inboxView();
+}
+
+async function inboxView(){
+  const { data, error } = await sb.from('orders').select('*').order('created_at', { ascending: false });
+  if (error) return $('#adminBody').innerHTML = `<div class="empty">${esc(error.message)}</div>`;
+  S.orders = data || [];
+  if (S.openId) return orderDetail();
+  $('#adminBody').innerHTML = S.orders.length
+    ? S.orders.map(o => `<div class="card" data-act="open" data-id="${o.id}" style="cursor:pointer">
+        <div class="row"><b>#${o.order_no}</b><span class="tag ${o.status==='new'?'new':''}">${o.status==='new'?'New order':'Dispatched'}</span></div>
+        <div>${esc(o.customer_name)} · Rs ${o.total}</div><div class="muted">${fmt(o.created_at)}</div></div>`).join('')
+    : `<div class="empty">No orders yet.</div>`;
+}
+
+async function orderDetail(){
+  const o = S.orders.find(x => x.id === S.openId);
+  if (!o) { S.openId = null; return inboxView(); }
+  const { data: msgs } = await sb.from('order_messages').select('*').eq('order_id', o.id).order('created_at');
+  const items = (o.items || []).map(i => `${esc(i.name)} × ${i.qty}`).join(', ');
+  $('#adminBody').innerHTML = `<button class="btn ghost" data-act="back">Back to inbox</button>
+    <div class="card"><div class="row"><b>#${o.order_no}</b><span class="tag ${o.status==='new'?'new':''}">${o.status==='new'?'New order':'Dispatched'}</span></div>
+      <div><b>${esc(o.customer_name)}</b> · ${esc(o.customer_email)}</div>
+      <div>Phone: ${esc(o.phone)} · WhatsApp: ${esc(o.whatsapp)}</div>
+      <div class="muted">${esc(o.city)}, ${esc(o.area)}</div>
+      <div>${esc(o.full_address)}</div>
+      ${o.landmark ? `<div class="muted">Landmark: ${esc(o.landmark)}</div>` : ''}
+      <div style="margin-top:8px">${items}</div>
+      <div><b>Total: Rs ${o.total}</b></div>
+      <div class="muted">${fmt(o.created_at)}</div>
+      ${o.status === 'new' ? `<button class="btn" data-act="dispatch" data-id="${o.id}" style="margin-top:10px;width:100%">Mark as dispatched</button>` : ''}
+    </div>
+    <div class="card"><b>Messages</b>
+      ${(msgs || []).map(m => `<div class="msg">${esc(m.body)}<div class="muted">${fmt(m.created_at)}</div></div>`).join('') || '<div class="muted">No messages yet.</div>'}
+      <textarea id="replyText" rows="2" placeholder="Reply to customer"></textarea>
+      <button class="btn" data-act="reply" data-id="${o.id}">Send reply</button>
+    </div>`;
+}
+
+async function dispatch(id){
+  const { error } = await sb.from('orders').update({ status: 'dispatched' }).eq('id', id);
+  if (error) return toast(error.message);
+  await sb.from('order_messages').insert({ order_id: id, sender: 'admin', body: 'Your order has been dispatched. Thank you!' });
+  toast('Customer notified'); loadAdminTab();
+}
+
+async function reply(id){
+  const t = $('#replyText').value.trim();
+  if (!t) return toast('Write a message first');
+  const { error } = await sb.from('order_messages').insert({ order_id: id, sender: 'admin', body: t });
+  if (error) return toast(error.message);
+  toast('Reply sent'); loadAdminTab();
+}
+
+async function productsView(){
+  const { data } = await sb.from('products').select('*').order('created_at', { ascending: false });
+  S.prods = data || [];
+  $('#adminBody').innerHTML = `<div class="card"><b>Add product</b>
+      <label>Name</label><input id="p_name">
+      <div class="row"><div style="flex:1"><label>Quantity</label><input id="p_qty" type="number" min="0"></div>
+      <div style="flex:1"><label>Price (Rs)</label><input id="p_price" type="number" min="0"></div></div>
+      <label>Category</label><select id="p_cat">${S.cats.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
+      <label>Details</label><textarea id="p_details" rows="2"></textarea>
+      <label>Photo URL (optional)</label><input id="p_photo">
+      <button class="btn" data-act="addProduct" style="width:100%">Publish</button></div>
+    ${S.prods.map(p => `<div class="card prod"><div><b>${esc(p.name)}</b><div class="muted">Rs ${p.price} · Qty ${p.quantity}</div></div>
+      <button class="btn red" data-act="delProduct" data-id="${p.id}">Delete</button></div>`).join('')}`;
+}
+
+async function addProduct(){
+  const name = $('#p_name').value.trim(), price = Number($('#p_price').value);
+  if (!name || !price) return toast('Name and price are required');
+  const photo = $('#p_photo').value.trim();
+  const { error } = await sb.from('products').insert({
+    name, price, quantity: Number($('#p_qty').value) || 0,
+    category_id: Number($('#p_cat').value), details: $('#p_details').value.trim(),
+    photos: photo ? [photo] : []
+  });
+  if (error) return toast(error.message);
+  await loadPublic(); toast('Product published'); productsView();
+}
+
+async function delProduct(id){
+  if (!confirm('Delete this product?')) return;
+  await sb.from('products').delete().eq('id', id);
+  await loadPublic(); productsView();
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const a = t.dataset.act, id = t.dataset.id;
+  switch (a) {
+    case 'home': S.view = 'home'; break;
+    case 'cat': S.cat = id; S.view = 'cat'; break;
+    case 'add': S.cart[id] = (S.cart[id] || 0) + 1; break;
+    case 'dec': if (S.cart[id]) { S.cart[id]--; if (!S.cart[id]) delete S.cart[id]; } break;
+    case 'cart': S.view = 'cart'; break;
+    case 'checkout-go': S.view = 'checkout'; break;
+    case 'place': return place();
+    case 'admin':
+      if (S.admin) { S.view = 'admin'; render(); return loadAdminTab(); }
+      S.view = 'login'; break;
+    case 'login': return login();
+    case 'logout': await sb.auth.signOut(); S.admin = false; S.view = 'home'; break;
+    case 'tab': S.tab = id; S.openId = null; render(); return loadAdminTab();
+    case 'open': S.openId = id; return inboxView();
+    case 'back': S.openId = null; return inboxView();
+    case 'dispatch': return dispatch(id);
+    case 'reply': return reply(id);
+    case 'addProduct': return addProduct();
+    case 'delProduct': return delProduct(id);
+  }
+  render();
+});
+
+await loadPublic();
+render();
+</script>
+</body>
+  </html>
+  
